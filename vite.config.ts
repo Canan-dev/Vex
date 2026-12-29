@@ -25,6 +25,10 @@ export default defineConfig({
         orientation: 'any',
         start_url: '/',
         scope: '/',
+        launch_handler: {
+          client_mode: ['navigate-existing', 'auto'],
+        },
+        handle_links: 'preferred',
         icons: [
           {
             src: 'icons/icon-192.png',

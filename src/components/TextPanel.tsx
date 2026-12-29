@@ -5,9 +5,8 @@ import {
   ClipboardPaste,
   Copy,
   Download,
-  Link2,
   Lock,
-  Share2,
+  Send,
   Trash2,
   Unlock,
 } from 'lucide-react';
@@ -75,18 +74,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
     }
   };
 
-  const handleCopyLink = async () => {
-    if (!output || mode !== 'encrypt') return;
-    try {
-      const link = buildShareLink(output);
-      await navigator.clipboard.writeText(link);
-      onNotify('Share link copied');
-    } catch {
-      onNotify('Could not copy link');
-    }
-  };
-
-  const handleShareLink = async () => {
+  const handleSend = async () => {
     if (!output || mode !== 'encrypt') return;
     const link = buildShareLink(output);
     if (navigator.share) {
@@ -102,7 +90,12 @@ export function TextPanel({ onNotify }: TextPanelProps) {
         return;
       }
     }
-    await handleCopyLink();
+    try {
+      await navigator.clipboard.writeText(link);
+      onNotify('Ready to send (link copied)');
+    } catch {
+      onNotify('Could not copy link');
+    }
   };
 
   const handleDownloadOutput = () => {
@@ -141,8 +134,6 @@ export function TextPanel({ onNotify }: TextPanelProps) {
     }
   };
 
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-
   return (
     <div>
       <div className="mode-row">
@@ -178,7 +169,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
         </div>
 
         <span className="mode-hint">
-          {mode === 'encrypt' ? 'Share as link or text' : 'Paste VEX2 text or link'}
+          {mode === 'encrypt' ? 'Send sealed message' : 'Paste VEX2 text or link'}
         </span>
       </div>
 
@@ -217,7 +208,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
           placeholder={
             mode === 'encrypt'
               ? 'Write a private message...'
-              : 'Paste a VEX2:... message or Vex share link'
+              : 'Paste a VEX2:... message or Vex link'
           }
           spellCheck={mode === 'encrypt'}
         />
@@ -268,16 +259,10 @@ export function TextPanel({ onNotify }: TextPanelProps) {
               {mode === 'encrypt' ? 'Sealed & ready' : 'Revealed'}
             </div>
             <div className="toolbar-inline">
-              {mode === 'encrypt' && canNativeShare && (
-                <button type="button" className="btn btn-sm" onClick={handleShareLink}>
-                  <Share2 size={14} />
-                  Share
-                </button>
-              )}
               {mode === 'encrypt' && (
-                <button type="button" className="btn btn-sm" onClick={handleCopyLink}>
-                  <Link2 size={14} />
-                  Copy Link
+                <button type="button" className="btn btn-sm" onClick={handleSend}>
+                  <Send size={14} />
+                  Send
                 </button>
               )}
               <button type="button" className="btn btn-sm" onClick={handleCopyOutput}>
@@ -295,8 +280,8 @@ export function TextPanel({ onNotify }: TextPanelProps) {
             <div className="callout warning" style={{ marginBottom: 10 }}>
               <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
               <span>
-                You are running on localhost. Deploy Vex to a public HTTPS URL so share links open
-                directly on your friend&apos;s phone.
+                You are running on localhost. Open Vex from your live Vercel link to send messages
+                that open on your friend&apos;s device.
               </span>
             </div>
           )}
