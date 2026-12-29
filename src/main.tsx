@@ -8,7 +8,12 @@ import './styles/app.css';
 // Capture any .vex file launch handle immediately before React mounts
 initFileLaunchConsumer();
 
-registerSW({ immediate: true });
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    updateSW(true);
+  },
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
