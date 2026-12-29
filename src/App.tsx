@@ -6,7 +6,7 @@ import { Header } from './components/Header';
 import { SecurityModal } from './components/SecurityModal';
 import { TextPanel } from './components/TextPanel';
 import { UnlockScreen, type IncomingItem } from './components/UnlockScreen';
-import { clearAppPasscode, hasAppPasscode } from './crypto/appLock';
+import { hasAppPasscode } from './crypto/appLock';
 import { parseShareHash } from './crypto/format';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { subscribeToLaunchedFiles } from './utils/launchQueue';
@@ -118,7 +118,6 @@ export function App() {
           setLockConfigured(true);
           setGateMode('none');
         }}
-        onSkipSetup={() => setGateMode('none')}
       />
     );
   }
@@ -177,11 +176,6 @@ export function App() {
         hasLock={lockConfigured}
         onClose={() => setSecurityOpen(false)}
         onSetupLock={() => setGateMode('setup')}
-        onRemoveLock={() => {
-          clearAppPasscode();
-          setLockConfigured(false);
-          notify('App passcode removed');
-        }}
       />
 
       {toast && (

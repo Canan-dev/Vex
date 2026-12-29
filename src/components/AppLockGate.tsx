@@ -5,10 +5,9 @@ import { setAppPasscode, verifyAppPasscode } from '../crypto/appLock';
 interface AppLockGateProps {
   mode: 'setup' | 'unlock';
   onAuthenticated: () => void;
-  onSkipSetup?: () => void;
 }
 
-export function AppLockGate({ mode, onAuthenticated, onSkipSetup }: AppLockGateProps) {
+export function AppLockGate({ mode, onAuthenticated }: AppLockGateProps) {
   const [passcode, setPasscode] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
@@ -144,17 +143,6 @@ export function AppLockGate({ mode, onAuthenticated, onSkipSetup }: AppLockGateP
               </>
             )}
           </button>
-
-          {mode === 'setup' && onSkipSetup && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={onSkipSetup}
-              style={{ width: '100%', marginTop: 8 }}
-            >
-              Skip for now
-            </button>
-          )}
         </form>
       </div>
     </div>

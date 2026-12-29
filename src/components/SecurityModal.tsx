@@ -1,11 +1,10 @@
-import { ShieldCheck, Trash2, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
 
 interface SecurityModalProps {
   open: boolean;
   hasLock: boolean;
   onClose: () => void;
   onSetupLock: () => void;
-  onRemoveLock: () => void;
 }
 
 export function SecurityModal({
@@ -13,7 +12,6 @@ export function SecurityModal({
   hasLock,
   onClose,
   onSetupLock,
-  onRemoveLock,
 }: SecurityModalProps) {
   if (!open) return null;
 
@@ -66,21 +64,6 @@ export function SecurityModal({
             <ShieldCheck size={16} />
             {hasLock ? 'Change App Passcode' : 'Set App Passcode'}
           </button>
-
-          {hasLock && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ width: '100%', color: 'var(--danger)' }}
-              onClick={() => {
-                onRemoveLock();
-                onClose();
-              }}
-            >
-              <Trash2 size={15} />
-              Remove App Passcode
-            </button>
-          )}
         </div>
 
         <div className="callout warning" style={{ marginBottom: 0 }}>
