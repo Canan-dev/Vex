@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Copy, Download, Eye, EyeOff, Lock, Unlock } f
 import { unpackZip, type ArchiveEntry } from '../crypto/archive';
 import { decryptBytes, decryptText } from '../crypto/cipher';
 import { downloadBytes, formatBytes } from '../utils/files';
+import { MediaPreview } from './MediaPreview';
 
 export type IncomingItem =
   | { kind: 'text'; armored: string }
@@ -188,6 +189,16 @@ export function UnlockScreen({ item, onDismiss, onNotify }: UnlockScreenProps) {
             <p className="unlock-sub">{formatBytes(unlockedFile.bytes.length)} ready to save.</p>
 
             <div className="unlock-form">
+              {!unlockedFile.isFolder && (
+                <div style={{ marginBottom: 14 }}>
+                  <MediaPreview
+                    bytes={unlockedFile.bytes}
+                    name={unlockedFile.name}
+                    mimeType={unlockedFile.mimeType}
+                  />
+                </div>
+              )}
+
               <button
                 type="button"
                 className="btn btn-primary"

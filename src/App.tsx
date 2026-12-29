@@ -9,6 +9,7 @@ import { UnlockScreen, type IncomingItem } from './components/UnlockScreen';
 import { clearAppPasscode, hasAppPasscode } from './crypto/appLock';
 import { parseShareHash } from './crypto/format';
 import { usePwaInstall } from './hooks/usePwaInstall';
+import { subscribeToLaunchedFiles } from './utils/launchQueue';
 
 type Theme = 'dark' | 'light';
 type Tab = 'files' | 'text';
@@ -87,16 +88,8 @@ export function App() {
 
   // PWA File Handler: opening a .vex file launches directly into Vex
   useEffect(() => {
-    if (!window.launchQueue) return;
-    window.launchQueue.setConsumer(async (launchParams) => {
-      if (!launchParams.files || launchParams.files.length === 0) return;
-      try {
-        const fileHandle = launchParams.files[0];
-        const file = await fileHandle.getFile();
-        setIncoming({ kind: 'file', file });
-      } catch {
-        setToast('Could not open file');
-      }
+    return subscribeToLaunchedFiles((file) => {
+      setIncoming({ kind: 'file', file });
     });
   }, []);
 

@@ -19,6 +19,7 @@ import {
   formatBytes,
   type SelectedFileItem,
 } from '../utils/files';
+import { MediaPreview } from './MediaPreview';
 import { PasswordField } from './PasswordField';
 
 const LARGE_PAYLOAD_WARN_BYTES = 200 * 1024 * 1024;
@@ -436,6 +437,14 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
               Save
             </button>
           </div>
+
+          {result.kind === 'decrypted' && !result.isFolder && (
+            <MediaPreview
+              bytes={result.bytes}
+              name={result.filename}
+              mimeType={result.mimeType}
+            />
+          )}
 
           {result.kind === 'decrypted' && result.entries && result.entries.length > 0 && (
             <div className="extracted-list">

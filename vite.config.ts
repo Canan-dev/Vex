@@ -48,8 +48,10 @@ export default defineConfig({
             action: '/',
             accept: {
               'application/x-vex': ['.vex'],
+              'application/vnd.vex': ['.vex'],
               'application/octet-stream': ['.vex'],
             },
+            launch_type: 'single-client',
           },
         ],
         protocol_handlers: [
