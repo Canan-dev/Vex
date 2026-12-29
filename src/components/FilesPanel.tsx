@@ -7,7 +7,6 @@ import {
   FileKey2,
   FolderOpen,
   Lock,
-  Send,
   Unlock,
   Upload,
   X,
@@ -218,38 +217,6 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
     }
   };
 
-  const handleSendFile = async (bytes: Uint8Array, filename: string, mimeType: string) => {
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    const file = new globalThis.File([copy], filename, { type: mimeType });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: filename,
-        });
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-      }
-    } else if (navigator.share) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: filename,
-        });
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-      }
-    }
-
-    // Fallback when OS/browser cannot share files directly (e.g., some desktop browsers)
-    downloadBytes(bytes, filename, mimeType);
-    onNotify('Saved — attach it to send');
-  };
-
   return (
     <div>
       <div className="mode-row">
@@ -455,36 +422,20 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
                 {result.filename} &middot; {formatBytes(result.bytes.length)}
               </div>
             </div>
-            <div className="toolbar-inline">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() =>
-                  handleSendFile(
-                    result.bytes,
-                    result.filename,
-                    result.kind === 'decrypted' ? result.mimeType : 'application/octet-stream'
-                  )
-                }
-              >
-                <Send size={14} />
-                Send
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() =>
-                  downloadBytes(
-                    result.bytes,
-                    result.filename,
-                    result.kind === 'decrypted' ? result.mimeType : 'application/octet-stream'
-                  )
-                }
-              >
-                <Download size={14} />
-                Save
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() =>
+                downloadBytes(
+                  result.bytes,
+                  result.filename,
+                  result.kind === 'decrypted' ? result.mimeType : 'application/octet-stream'
+                )
+              }
+            >
+              <Download size={14} />
+              Save
+            </button>
           </div>
 
           {result.kind === 'decrypted' && !result.isFolder && (
