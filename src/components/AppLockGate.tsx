@@ -1,18 +1,51 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { setAppPasscode, verifyAppPasscode } from '../crypto/appLock';
 
 interface AppLockGateProps {
   mode: 'setup' | 'unlock';
   onAuthenticated: () => void;
+  lockReason?: 'idle' | null;
 }
 
-export function AppLockGate({ mode, onAuthenticated }: AppLockGateProps) {
+export function AppLockGate({ mode, onAuthenticated, lockReason }: AppLockGateProps) {
   const [passcode, setPasscode] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const ensurePlaying = () => {
+      video.muted = true;
+      const promise = video.play();
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(() => {
+          // Autoplay blocked by browser policy; will retry on first user gesture
+        });
+      }
+    };
+
+    ensurePlaying();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') ensurePlaying();
+    };
+    const onGesture = () => {
+      if (video.paused) ensurePlaying();
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', onGesture, { passive: true });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onGesture);
+    };
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -57,6 +90,21 @@ export function AppLockGate({ mode, onAuthenticated }: AppLockGateProps) {
 
   return (
     <div className="gate-backdrop">
+      <div className="gate-video-bg" aria-hidden="true">
+        <video
+          ref={videoRef}
+          className="gate-video"
+          src="/videos/lock-bg.mp4"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          disablePictureInPicture
+        />
+        <div className="gate-video-scrim" />
+      </div>
+
       <div className="vault-surface unlock-shell gate-card">
         <div className="unlock-logo">
           <img src="/icons/logo.png" alt="Vex" className="brand-logo" />
@@ -68,7 +116,9 @@ export function AppLockGate({ mode, onAuthenticated }: AppLockGateProps) {
         <p className="unlock-sub">
           {mode === 'setup'
             ? 'Protect Vex with a passcode required every time you open the app on this device.'
-            : 'Enter your passcode to continue.'}
+            : lockReason === 'idle'
+              ? 'Vex locked automatically after inactivity. Enter your passcode to continue.'
+              : 'Enter your passcode to continue.'}
         </p>
 
         <form className="unlock-form" onSubmit={handleSubmit}>

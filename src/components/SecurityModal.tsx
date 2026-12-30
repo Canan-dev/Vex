@@ -108,7 +108,7 @@ export function SecurityModal({
           </div>
           <div className="spec-row">
             <span className="spec-row-label">Auto-lock</span>
-            <span className="spec-row-val">Immediate (on app switch)</span>
+            <span className="spec-row-val">1 min idle + app switch</span>
           </div>
           <div className="spec-row">
             <span className="spec-row-label">Relay Inbox</span>

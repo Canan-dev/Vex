@@ -10,6 +10,7 @@ import { UnlockScreen, type IncomingItem } from './components/UnlockScreen';
 import { getActiveVaultKey, hasAppPasscode, lockVaultSession } from './crypto/appLock';
 import { parseInboxSendHash, parseShareHash } from './crypto/format';
 import { listInboxMessages, loadRelayIdentity } from './crypto/inbox';
+import { useIdleLock } from './hooks/useIdleLock';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { subscribeToLaunchedFiles } from './utils/launchQueue';
 
@@ -63,6 +64,7 @@ export function App() {
   const [gateMode, setGateMode] = useState<'none' | 'setup' | 'unlock'>(() =>
     hasAppPasscode() ? 'unlock' : 'setup'
   );
+  const [lockReason, setLockReason] = useState<'idle' | null>(null);
 
   const [incoming, setIncoming] = useState<IncomingItem | null>(() => {
     const armored = extractIncomingFromLocation();
@@ -80,11 +82,17 @@ export function App() {
 
   const { canInstall, promptInstall } = usePwaInstall();
 
-  const lockNow = useCallback(() => {
+  const lockNow = useCallback((reason: 'idle' | null = null) => {
     lockVaultSession();
     setSecurityOpen(false);
+    setLockReason(reason);
     setGateMode(hasAppPasscode() ? 'unlock' : 'setup');
   }, []);
+
+  const idleSecondsLeft = useIdleLock({
+    enabled: gateMode === 'none' && lockConfigured,
+    onLock: () => lockNow('idle'),
+  });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -193,8 +201,10 @@ export function App() {
     return (
       <AppLockGate
         mode={gateMode}
+        lockReason={lockReason}
         onAuthenticated={() => {
           setLockConfigured(true);
+          setLockReason(null);
           setGateMode('none');
         }}
       />
@@ -210,7 +220,7 @@ export function App() {
         canInstall={canInstall}
         onInstall={promptInstall}
         hasLock={lockConfigured}
-        onLockNow={lockNow}
+        onLockNow={() => lockNow()}
       />
 
       <main>
@@ -289,6 +299,13 @@ export function App() {
         onClose={() => setSecurityOpen(false)}
         onSetupLock={() => setGateMode('setup')}
       />
+
+      {idleSecondsLeft !== null && (
+        <div className="idle-countdown-pill" role="status" aria-live="polite">
+          <span className="idle-dot" aria-hidden="true" />
+          Auto-locking in {idleSecondsLeft}s
+        </div>
+      )}
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">
