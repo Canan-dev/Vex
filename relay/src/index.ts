@@ -16,7 +16,7 @@ interface Env extends VapidEnv {
 }
 
 const INBOX_ID_PATTERN = /^vex-[a-z0-9]{4}-[a-z0-9]{4}$/;
-const MAX_ARMORED_LENGTH = 65_536;
+const MAX_ARMORED_LENGTH = 2_097_152; // 2 MB limit (supports messages, images & small files)
 const MESSAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 function corsHeaders(origin: string | null): HeadersInit {
@@ -144,7 +144,7 @@ export default {
           return json({ error: 'Only VEX2 sealed messages are accepted.' }, 400, origin);
         }
         if (armored.length > MAX_ARMORED_LENGTH) {
-          return json({ error: 'Sealed message exceeds maximum size (64 KB).' }, 413, origin);
+          return json({ error: 'Sealed item exceeds maximum relay size (2 MB).' }, 413, origin);
         }
 
         const id = crypto.randomUUID();

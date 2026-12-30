@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,13 +6,18 @@ import {
   File,
   FileKey2,
   FolderOpen,
+  Inbox,
   Lock,
   Unlock,
   Upload,
   X,
 } from 'lucide-react';
+import { getActiveVaultKey } from '../crypto/appLock';
 import { packFilesToZip, unpackZip, type ArchiveEntry } from '../crypto/archive';
 import { decryptBytes, encryptBytes } from '../crypto/cipher';
+import { encodeArmor, parseInboxSendHash } from '../crypto/format';
+import { loadRelayIdentity } from '../crypto/inbox';
+import { DEFAULT_RELAY_URL, sendToInbox } from '../relay/client';
 import {
   downloadBytes,
   extractDroppedItems,
@@ -23,6 +28,7 @@ import { MediaPreview } from './MediaPreview';
 import { PasswordField } from './PasswordField';
 
 const LARGE_PAYLOAD_WARN_BYTES = 200 * 1024 * 1024;
+const MAX_RELAY_ARMORED_LENGTH = 2_097_152; // 2 MB relay limit
 
 interface FilesPanelProps {
   onNotify: (msg: string) => void;
@@ -55,6 +61,22 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
   const [statusText, setStatusText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<EncryptedResult | DecryptedResult | null>(null);
+  const [recipientInput, setRecipientInput] = useState('');
+  const [relayUrl, setRelayUrl] = useState(DEFAULT_RELAY_URL);
+  const [sendingRelay, setSendingRelay] = useState(false);
+  const [relaySent, setRelaySent] = useState(false);
+
+  useEffect(() => {
+    const vaultKey = getActiveVaultKey();
+    if (!vaultKey) return;
+    loadRelayIdentity(vaultKey)
+      .then((id) => {
+        if (id?.relayUrl) setRelayUrl(id.relayUrl);
+      })
+      .catch(() => {
+        // Ignore if local identity is not configured
+      });
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -65,6 +87,36 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
   const resetOutputs = () => {
     setError(null);
     setResult(null);
+    setRelaySent(false);
+  };
+
+  const handleSendFileToInbox = async () => {
+    if (!result || result.kind !== 'encrypted' || sendingRelay) return;
+    const parsedId = parseInboxSendHash(recipientInput);
+    if (!parsedId) {
+      setError('Enter a valid friend Vex address like vex-9k2m-4x7p.');
+      return;
+    }
+    if (!relayUrl) {
+      setError('Connect a relay server in the Inbox tab first.');
+      return;
+    }
+    const armored = encodeArmor(result.bytes);
+    if (armored.length > MAX_RELAY_ARMORED_LENGTH) {
+      setError('File is too large for Inbox delivery (max ~1.5 MB). Use Save to share the .vex file instead.');
+      return;
+    }
+    setSendingRelay(true);
+    setError(null);
+    try {
+      await sendToInbox(relayUrl, parsedId, armored);
+      setRelaySent(true);
+      onNotify(`Sent sealed file to ${parsedId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send file to inbox.');
+    } finally {
+      setSendingRelay(false);
+    }
   };
 
   const applySelection = (selected: SelectedFileItem[], fromFolder: boolean) => {
@@ -375,6 +427,28 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
 
       <div className="hairline-divider" />
 
+      {mode === 'encrypt' && (
+        <div className="field-group">
+          <label htmlFor="file-recipient-inbox" className="field-label">
+            Friend&apos;s Vex Address <span className="field-hint">(optional, up to ~1.5 MB)</span>
+          </label>
+          <input
+            id="file-recipient-inbox"
+            type="text"
+            className="text-input text-input-plain"
+            value={recipientInput}
+            onChange={(e) => {
+              setRecipientInput(e.target.value);
+              setRelaySent(false);
+              setError(null);
+            }}
+            placeholder="vex-9k2m-4x7p"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </div>
+      )}
+
       <PasswordField
         mode={mode}
         password={password}
@@ -422,20 +496,33 @@ export function FilesPanel({ onNotify }: FilesPanelProps) {
                 {result.filename} &middot; {formatBytes(result.bytes.length)}
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                downloadBytes(
-                  result.bytes,
-                  result.filename,
-                  result.kind === 'decrypted' ? result.mimeType : 'application/octet-stream'
-                )
-              }
-            >
-              <Download size={14} />
-              Save
-            </button>
+            <div className="toolbar-inline">
+              {result.kind === 'encrypted' && recipientInput.trim() && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary-inline"
+                  disabled={sendingRelay || relaySent}
+                  onClick={handleSendFileToInbox}
+                >
+                  <Inbox size={14} />
+                  {sendingRelay ? 'Sending...' : relaySent ? 'Sent' : 'Send to Inbox'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  downloadBytes(
+                    result.bytes,
+                    result.filename,
+                    result.kind === 'decrypted' ? result.mimeType : 'application/octet-stream'
+                  )
+                }
+              >
+                <Download size={14} />
+                Save
+              </button>
+            </div>
           </div>
 
           {result.kind === 'decrypted' && !result.isFolder && (

@@ -52,7 +52,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>(() => extractInitialTab());
   const [securityOpen, setSecurityOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [inboxCount, setInboxCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [hasRelay, setHasRelay] = useState(false);
   const [syncSignal, setSyncSignal] = useState(0);
   const [recipientId, setRecipientId] = useState<string | null>(() =>
@@ -127,7 +127,7 @@ export function App() {
     Promise.all([loadRelayIdentity(vaultKey), listInboxMessages(vaultKey)])
       .then(([id, list]) => {
         setHasRelay(Boolean(id));
-        setInboxCount(list.length);
+        setUnreadCount(list.filter((m) => !m.seen).length);
         if (id) setSyncSignal((s) => s + 1);
       })
       .catch(() => {
@@ -222,7 +222,6 @@ export function App() {
             onSavedToInbox={() => {
               dismissIncoming();
               setTab('inbox');
-              setInboxCount((c) => c + 1);
             }}
           />
         ) : (
@@ -252,7 +251,7 @@ export function App() {
                 >
                   <Inbox size={17} />
                   <span>Inbox</span>
-                  {inboxCount > 0 && <span className="tab-badge">{inboxCount}</span>}
+                  {unreadCount > 0 && <span className="tab-badge">{unreadCount}</span>}
                 </button>
               </nav>
             </div>
@@ -274,7 +273,7 @@ export function App() {
               ) : (
                 <InboxPanel
                   onNotify={notify}
-                  onCountChange={setInboxCount}
+                  onUnreadCountChange={setUnreadCount}
                   syncSignal={syncSignal}
                 />
               )}

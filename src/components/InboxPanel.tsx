@@ -5,6 +5,7 @@ import {
   BellOff,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Inbox,
@@ -17,13 +18,15 @@ import {
   Unlock,
 } from 'lucide-react';
 import { getActiveVaultKey } from '../crypto/appLock';
-import { decryptText } from '../crypto/cipher';
-import { buildInboxAddressLink, isArmoredText, parseShareHash } from '../crypto/format';
+import { unpackZip, type ArchiveEntry } from '../crypto/archive';
+import { decryptBytes } from '../crypto/cipher';
+import { decodeArmor, isArmoredText, parseShareHash } from '../crypto/format';
 import {
   clearInbox,
   deleteInboxMessage,
   listInboxMessages,
   loadRelayIdentity,
+  markInboxMessageSeen,
   saveInboxMessage,
   saveRelayIdentity,
   type InboxMessage,
@@ -39,12 +42,25 @@ import {
   syncInboxMessages,
   unsubscribeFromPush,
 } from '../relay/client';
+import { downloadBytes, formatBytes } from '../utils/files';
+import { MediaPreview } from './MediaPreview';
 
 interface InboxPanelProps {
   onNotify: (msg: string) => void;
-  onCountChange?: (count: number) => void;
+  onUnreadCountChange?: (count: number) => void;
   syncSignal?: number;
 }
+
+type RevealedPayload =
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'file';
+      name: string;
+      mimeType: string;
+      bytes: Uint8Array;
+      isFolder: boolean;
+      entries?: ArchiveEntry[];
+    };
 
 function formatRelativeTime(timestamp: number): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
@@ -54,7 +70,11 @@ function formatRelativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPanelProps) {
+function countUnread(list: InboxMessage[]): number {
+  return list.filter((m) => !m.seen).length;
+}
+
+export function InboxPanel({ onNotify, onUnreadCountChange, syncSignal = 0 }: InboxPanelProps) {
   const [identity, setIdentity] = useState<RelayIdentity | null>(null);
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,19 +86,19 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
-  // Manual "Save sealed message" composer
+  // Manual "Save sealed item" composer
   const [showAdd, setShowAdd] = useState(false);
   const [addInput, setAddInput] = useState('');
   const [addLabel, setAddLabel] = useState('');
   const [addBusy, setAddBusy] = useState(false);
 
-  // Active message open for Layer-2 (sender passcode) unlock — plaintext stays memory-only
+  // Active item open for Layer-2 (sender passcode) unlock — plaintext/bytes stay memory-only
   const [selectedMsg, setSelectedMsg] = useState<InboxMessage | null>(null);
   const [senderPasscode, setSenderPasscode] = useState('');
   const [showSenderPass, setShowSenderPass] = useState(false);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
-  const [revealedText, setRevealedText] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState<RevealedPayload | null>(null);
 
   const loadLocal = useCallback(async () => {
     const vaultKey = getActiveVaultKey();
@@ -89,8 +109,8 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
     ]);
     setIdentity(id);
     setMessages(list);
-    onCountChange?.(list.length);
-  }, [onCountChange]);
+    onUnreadCountChange?.(countUnread(list));
+  }, [onUnreadCountChange]);
 
   const handleSync = useCallback(
     async (silent = false) => {
@@ -105,9 +125,9 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
         const added = await syncInboxMessages(currentId, vaultKey);
         const list = await listInboxMessages(vaultKey);
         setMessages(list);
-        onCountChange?.(list.length);
+        onUnreadCountChange?.(countUnread(list));
         if (added.length > 0) {
-          onNotify(`${added.length} new sealed ${added.length === 1 ? 'message' : 'messages'}`);
+          onNotify(`${added.length} new sealed ${added.length === 1 ? 'item' : 'items'}`);
         } else if (!silent) {
           onNotify('Inbox is up to date');
         }
@@ -119,7 +139,7 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
         setSyncing(false);
       }
     },
-    [onCountChange, onNotify]
+    [onUnreadCountChange, onNotify]
   );
 
   useEffect(() => {
@@ -168,13 +188,13 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
     }
   };
 
+  // Copy just the clean address code so friends paste it directly into the installed Vex app
   const handleCopyAddress = async () => {
     if (!identity) return;
-    const link = buildInboxAddressLink(identity.inboxId);
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(identity.inboxId);
       setCopiedAddr(true);
-      onNotify('Inbox link copied');
+      onNotify('Address copied (paste in Vex)');
       window.setTimeout(() => setCopiedAddr(false), 1800);
     } catch {
       onNotify('Copy manually');
@@ -183,13 +203,12 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
 
   const handleShareAddress = async () => {
     if (!identity) return;
-    const link = buildInboxAddressLink(identity.inboxId);
+    const shareText = `Send me sealed messages or photos inside your Vex app.\nMy Vex address: ${identity.inboxId}`;
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'My Vex Inbox',
-          text: `Send me a sealed message on Vex (${identity.inboxId}).`,
-          url: link,
+          title: 'My Vex Address',
+          text: shareText,
         });
         return;
       } catch {
@@ -216,7 +235,7 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
         const updated = { ...identity, pushSubscribed: true };
         await saveRelayIdentity(vaultKey, updated);
         setIdentity(updated);
-        onNotify('Discreet notifications on');
+        onNotify('Alerts enabled');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update notifications.');
@@ -248,6 +267,7 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
         armored,
         source: 'saved',
         label: addLabel || undefined,
+        seen: true,
       });
       setAddInput('');
       setAddLabel('');
@@ -267,9 +287,45 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
     setUnlockBusy(true);
     setUnlockError(null);
     try {
-      const plain = await decryptText(selectedMsg.armored, senderPasscode);
-      setRevealedText(plain);
+      const envelope = decodeArmor(selectedMsg.armored);
+      const { data, meta } = await decryptBytes(envelope, senderPasscode);
+
+      if (meta.kind === 'text') {
+        const text = new TextDecoder().decode(data);
+        setRevealed({ kind: 'text', text });
+      } else {
+        let entries: ArchiveEntry[] | undefined;
+        if (meta.kind === 'folder') {
+          try {
+            entries = await unpackZip(data);
+          } catch {
+            // Keep zip downloadable
+          }
+        }
+        setRevealed({
+          kind: 'file',
+          name: meta.name || 'file',
+          mimeType: meta.mimeType || 'application/octet-stream',
+          bytes: data,
+          isFolder: meta.kind === 'folder',
+          entries,
+        });
+      }
+
       setSenderPasscode('');
+
+      // Mark as seen immediately so the red unread badge clears (or decrements)
+      if (!selectedMsg.seen) {
+        const vaultKey = getActiveVaultKey();
+        if (vaultKey) {
+          await markInboxMessageSeen(vaultKey, selectedMsg.id);
+        }
+        setMessages((prev) => {
+          const next = prev.map((m) => (m.id === selectedMsg.id ? { ...m, seen: true } : m));
+          onUnreadCountChange?.(countUnread(next));
+          return next;
+        });
+      }
     } catch (err) {
       setUnlockError(err instanceof Error ? err.message : 'Wrong sender passcode.');
     } finally {
@@ -282,14 +338,14 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
     setSenderPasscode('');
     setShowSenderPass(false);
     setUnlockError(null);
-    setRevealedText(null);
+    setRevealed(null);
   };
 
   const handleDeleteMessage = async (id: string) => {
     await deleteInboxMessage(id);
     if (selectedMsg?.id === id) closeMessageModal();
     await loadLocal();
-    onNotify('Message deleted');
+    onNotify('Deleted');
   };
 
   const handleClearAll = async () => {
@@ -301,9 +357,9 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
   };
 
   const handleCopyRevealed = async () => {
-    if (!revealedText) return;
+    if (!revealed || revealed.kind !== 'text') return;
     try {
-      await navigator.clipboard.writeText(revealedText);
+      await navigator.clipboard.writeText(revealed.text);
       onNotify('Copied message');
     } catch {
       onNotify('Select text to copy');
@@ -318,6 +374,8 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
     );
   }
 
+  const unreadCount = countUnread(messages);
+
   return (
     <div>
       {/* Relay Address & Controls */}
@@ -330,8 +388,8 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
             <div>
               <h2 className="inbox-title">Your Encrypted Inbox</h2>
               <p className="inbox-sub">
-                Get a private Vex address so friends can send you sealed messages with discreet
-                notifications.
+                Get a private Vex address so friends can send you sealed messages and photos with
+                discreet alerts.
               </p>
             </div>
           </div>
@@ -371,32 +429,33 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
 
           {isIosSafari() && (
             <p className="field-hint" style={{ marginTop: 10, textAlign: 'center' }}>
-              On iPhone, add Vex to your Home Screen first so discreet notifications can arrive.
+              On iPhone, add Vex to your Home Screen first so discreet alerts can arrive.
             </p>
           )}
         </form>
       ) : (
         <div className="inbox-address-card">
           <div className="inbox-address-top">
-            <div style={{ minWidth: 0 }}>
+            <div className="inbox-address-info">
               <span className="field-hint">My Vex Address</span>
               <div className="inbox-address-code">{identity.inboxId}</div>
             </div>
-            <div className="toolbar-inline">
+            <div className="inbox-address-actions">
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={handleCopyAddress}
-                aria-label="Copy inbox link"
+                aria-label="Copy address"
               >
                 {copiedAddr ? <Check size={14} /> : <Copy size={14} />}
                 <span>{copiedAddr ? 'Copied' : 'Copy'}</span>
               </button>
               <button
                 type="button"
-                className="btn btn-sm btn-ghost"
+                className="btn btn-sm inbox-icon-only"
                 onClick={handleShareAddress}
-                aria-label="Share inbox link"
+                aria-label="Share address"
+                title="Share address"
               >
                 <Share2 size={14} />
               </button>
@@ -406,33 +465,35 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
           <div className="inbox-controls">
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm inbox-control-btn"
               onClick={() => void handleSync(false)}
               disabled={syncing}
             >
               <RefreshCw size={14} className={syncing ? 'spin-icon' : ''} />
-              {syncing ? 'Syncing...' : 'Sync'}
+              <span>{syncing ? 'Syncing' : 'Sync'}</span>
             </button>
 
             {isPushSupported() && (
               <button
                 type="button"
-                className={`btn btn-sm ${identity.pushSubscribed ? 'btn-active-pill' : ''}`}
+                className={`btn btn-sm inbox-control-btn ${
+                  identity.pushSubscribed ? 'btn-active-pill' : ''
+                }`}
                 onClick={handleTogglePush}
                 disabled={pushBusy}
               >
                 {identity.pushSubscribed ? <Bell size={14} /> : <BellOff size={14} />}
-                {identity.pushSubscribed ? 'Alerts On' : 'Enable Alerts'}
+                <span>{identity.pushSubscribed ? 'Alerts On' : 'Alerts'}</span>
               </button>
             )}
 
             <button
               type="button"
-              className="btn btn-sm btn-ghost"
+              className="btn btn-sm inbox-control-btn"
               onClick={() => setShowAdd((p) => !p)}
             >
               <Plus size={14} />
-              Save VEX2
+              <span>Save</span>
             </button>
           </div>
         </div>
@@ -445,7 +506,6 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
         </div>
       )}
 
-      {/* Optional manual save form (works even without a relay configured) */}
       {!identity && (
         <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center' }}>
           <button
@@ -476,7 +536,7 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
           </div>
           <div className="field-group">
             <label htmlFor="add-armored" className="field-label">
-              Sealed Message
+              Sealed Item
             </label>
             <textarea
               id="add-armored"
@@ -484,7 +544,7 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
               style={{ minHeight: 92 }}
               value={addInput}
               onChange={(e) => setAddInput(e.target.value)}
-              placeholder="Paste VEX2:... message or Vex link"
+              placeholder="Paste VEX2:... text or Vex link"
             />
           </div>
           <div className="toolbar-inline" style={{ justifyContent: 'flex-end' }}>
@@ -512,7 +572,7 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
 
       <div className="inbox-list-header">
         <span className="field-label">
-          Sealed Messages {messages.length > 0 ? `(${messages.length})` : ''}
+          Inbox {unreadCount > 0 ? `(${unreadCount} new)` : messages.length > 0 ? `(${messages.length})` : ''}
         </span>
         {messages.length > 0 && !confirmClear && (
           <button
@@ -546,65 +606,75 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
 
       {messages.length === 0 ? (
         <div className="inbox-empty">
-          <Lock size={22} style={{ opacity: 0.5, marginBottom: 6 }} />
+          <Lock size={22} style={{ opacity: 0.65, marginBottom: 6 }} />
           <p className="field-hint" style={{ margin: 0 }}>
-            No sealed messages yet. Share your Vex address or save a VEX2 link here.
+            No sealed items yet. Share your Vex address so friends can send messages or photos.
           </p>
         </div>
       ) : (
         <div className="inbox-list">
-          {messages.map((msg) => (
-            <div key={msg.id} className="inbox-row">
-              <button
-                type="button"
-                className="inbox-row-main"
-                onClick={() => {
-                  setSelectedMsg(msg);
-                  setRevealedText(null);
-                  setUnlockError(null);
-                  setSenderPasscode('');
-                }}
-              >
-                <span className="inbox-row-icon">
-                  <Lock size={16} />
-                </span>
-                <span className="inbox-row-text">
-                  <span className="inbox-row-title">
-                    {msg.label || 'Sealed message'}
+          {messages.map((msg) => {
+            const isUnread = !msg.seen;
+            return (
+              <div key={msg.id} className={`inbox-row ${isUnread ? 'inbox-row-unread' : ''}`}>
+                <button
+                  type="button"
+                  className="inbox-row-main"
+                  onClick={() => {
+                    setSelectedMsg(msg);
+                    setRevealed(null);
+                    setUnlockError(null);
+                    setSenderPasscode('');
+                  }}
+                >
+                  <span className="inbox-row-icon">
+                    <Lock size={16} />
+                    {isUnread && <span className="inbox-unread-dot" aria-label="Unread" />}
                   </span>
-                  <span className="inbox-row-meta">
-                    <span className="source-badge">{msg.source}</span>
-                    <span>{formatRelativeTime(msg.createdAt)}</span>
-                    <span>Sender passcode required</span>
+                  <span className="inbox-row-text">
+                    <span className="inbox-row-title">
+                      {msg.label || (isUnread ? 'New sealed item' : 'Sealed item')}
+                    </span>
+                    <span className="inbox-row-meta">
+                      <span className="source-badge">{msg.source}</span>
+                      <span>{formatRelativeTime(msg.createdAt)}</span>
+                      <span>{isUnread ? 'Unread' : 'Opened'}</span>
+                    </span>
                   </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="file-remove"
-                onClick={() => handleDeleteMessage(msg.id)}
-                aria-label="Delete sealed message"
-                title="Delete"
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
+                </button>
+                <button
+                  type="button"
+                  className="file-remove"
+                  onClick={() => handleDeleteMessage(msg.id)}
+                  aria-label="Delete sealed item"
+                  title="Delete"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Layer-2 Sender Passcode Unlock Modal */}
+      {/* Layer-2 Sender Passcode Unlock Modal (supports messages, images & files) */}
       {selectedMsg && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Unlock sealed message"
+          aria-label="Unlock sealed item"
           onClick={closeMessageModal}
         >
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3>{revealedText !== null ? 'Message revealed' : selectedMsg.label || 'Sealed message'}</h3>
+              <h3>
+                {revealed
+                  ? revealed.kind === 'file'
+                    ? revealed.name
+                    : 'Message revealed'
+                  : selectedMsg.label || 'Sealed item'}
+              </h3>
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
@@ -614,18 +684,18 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
               </button>
             </div>
 
-            {revealedText === null ? (
+            {!revealed ? (
               <form onSubmit={handleUnlockMessage}>
                 <p
                   style={{
                     margin: '0 0 14px',
-                    fontSize: '0.88rem',
+                    fontSize: '0.9rem',
                     color: 'var(--text-secondary)',
                     lineHeight: 1.5,
                   }}
                 >
-                  Enter the <strong>sender&apos;s passcode</strong> to reveal this message. It stays
-                  sealed in your Inbox and clears when you leave Vex.
+                  Enter the <strong>sender&apos;s passcode</strong> to reveal this message or file.
+                  It clears automatically when you leave Vex.
                 </p>
 
                 <div className="field-group">
@@ -674,14 +744,14 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
                   ) : (
                     <>
                       <Unlock size={16} />
-                      Reveal Message
+                      Reveal
                     </>
                   )}
                 </button>
               </form>
-            ) : (
+            ) : revealed.kind === 'text' ? (
               <>
-                <div className="unlocked-message">{revealedText}</div>
+                <div className="unlocked-message">{revealed.text}</div>
                 <div className="toolbar-inline" style={{ justifyContent: 'space-between' }}>
                   <button type="button" className="btn btn-sm" onClick={handleCopyRevealed}>
                     <Copy size={14} />
@@ -696,6 +766,64 @@ export function InboxPanel({ onNotify, onCountChange, syncSignal = 0 }: InboxPan
                     Close &amp; Seal
                   </button>
                 </div>
+              </>
+            ) : (
+              <>
+                <p className="field-hint" style={{ margin: '0 0 10px' }}>
+                  {formatBytes(revealed.bytes.length)}
+                </p>
+
+                {!revealed.isFolder && (
+                  <MediaPreview
+                    bytes={revealed.bytes}
+                    name={revealed.name}
+                    mimeType={revealed.mimeType}
+                  />
+                )}
+
+                <div
+                  className="toolbar-inline"
+                  style={{ justifyContent: 'space-between', marginTop: 12 }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary-inline"
+                    onClick={() => downloadBytes(revealed.bytes, revealed.name, revealed.mimeType)}
+                  >
+                    <Download size={14} />
+                    {revealed.isFolder ? 'Save ZIP' : 'Save File'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={closeMessageModal}
+                  >
+                    <Lock size={14} />
+                    Close &amp; Seal
+                  </button>
+                </div>
+
+                {revealed.entries && revealed.entries.length > 0 && (
+                  <div className="extracted-list" style={{ marginTop: 12 }}>
+                    {revealed.entries.map((entry) => (
+                      <div className="extracted-item" key={entry.path}>
+                        <span className="file-item-name" title={entry.path}>
+                          {entry.path}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() =>
+                            downloadBytes(entry.data, entry.path.split('/').pop() || 'file')
+                          }
+                          aria-label={`Download ${entry.path}`}
+                        >
+                          <Download size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </div>

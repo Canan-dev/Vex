@@ -1,29 +1,29 @@
 :root,
 [data-theme='dark'] {
-  --bg: #050507;
-  --bg-ambient-1: rgba(240, 29, 72, 0.08);
-  --bg-ambient-2: rgba(255, 255, 255, 0.035);
-  --glass: rgba(20, 20, 24, 0.62);
-  --glass-strong: rgba(26, 26, 30, 0.78);
-  --glass-inset: rgba(255, 255, 255, 0.045);
-  --glass-hover: rgba(255, 255, 255, 0.085);
-  --glass-active: rgba(255, 255, 255, 0.13);
-  --hairline: rgba(255, 255, 255, 0.11);
-  --hairline-soft: rgba(255, 255, 255, 0.075);
-  --specular: rgba(255, 255, 255, 0.18);
-  --text: #f5f5f7;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent: #f01d48;
-  --accent-hover: #ff2c58;
-  --accent-soft: rgba(240, 29, 72, 0.14);
-  --accent-border: rgba(240, 29, 72, 0.36);
-  --success: #30d158;
-  --success-soft: rgba(48, 209, 88, 0.12);
-  --warning: #ffd60a;
-  --warning-soft: rgba(255, 214, 10, 0.11);
-  --danger: #ff453a;
-  --danger-soft: rgba(255, 69, 58, 0.12);
+  --bg: #070709;
+  --bg-ambient-1: rgba(255, 36, 83, 0.11);
+  --bg-ambient-2: rgba(255, 255, 255, 0.055);
+  --glass: rgba(24, 24, 30, 0.84);
+  --glass-strong: rgba(30, 30, 38, 0.94);
+  --glass-inset: rgba(255, 255, 255, 0.075);
+  --glass-hover: rgba(255, 255, 255, 0.12);
+  --glass-active: rgba(255, 255, 255, 0.18);
+  --hairline: rgba(255, 255, 255, 0.18);
+  --hairline-soft: rgba(255, 255, 255, 0.12);
+  --specular: rgba(255, 255, 255, 0.24);
+  --text: #ffffff;
+  --text-secondary: #d4d4d8;
+  --text-muted: #a1a1aa;
+  --accent: #ff2453;
+  --accent-hover: #ff3d68;
+  --accent-soft: rgba(255, 36, 83, 0.2);
+  --accent-border: rgba(255, 36, 83, 0.55);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.18);
+  --warning: #fde047;
+  --warning-soft: rgba(253, 224, 71, 0.14);
+  --danger: #ff5b52;
+  --danger-soft: rgba(255, 91, 82, 0.16);
   --shadow-glass:
     0 24px 60px rgba(0, 0, 0, 0.65),
     inset 0 1px 0 var(--specular),
@@ -122,18 +122,18 @@ textarea:focus-visible {
   max-width: 680px;
   margin: 0 auto;
   padding:
-    max(10px, env(safe-area-inset-top))
+    max(16px, calc(env(safe-area-inset-top) + 12px))
     max(14px, env(safe-area-inset-right))
-    max(32px, env(safe-area-inset-bottom))
+    max(44px, calc(env(safe-area-inset-bottom) + 16px))
     max(14px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
 }
 
-/* Header — sticky iOS Liquid Glass bar, always single row */
+/* Header — sticky iOS Liquid Glass bar, comfortably below status bar / blur */
 .app-header {
   position: sticky;
-  top: max(10px, env(safe-area-inset-top));
+  top: max(16px, calc(env(safe-area-inset-top) + 12px));
   z-index: 30;
   display: flex;
   align-items: center;
@@ -577,7 +577,7 @@ textarea:focus-visible {
   border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
   background: var(--glass-inset);
-  font-size: 0.94rem;
+  font-size: 16px;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -664,14 +664,14 @@ textarea:focus-visible {
   border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
   background: var(--glass-inset);
-  font-size: 0.94rem;
+  font-size: 16px;
   line-height: 1.5;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .vault-textarea.mono {
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
-  font-size: 0.8rem;
+  font-size: 16px;
   word-break: break-all;
 }
 
@@ -1122,24 +1122,48 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
+}
+
+.inbox-address-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.inbox-address-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.inbox-icon-only {
+  width: 36px;
+  padding: 0;
 }
 
 .inbox-address-code {
   margin-top: 2px;
   font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
-  font-size: 1.02rem;
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--text);
-  word-break: break-all;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .inbox-controls {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
+}
+
+.inbox-control-btn {
+  width: 100%;
+  padding: 0 8px;
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 .inbox-add-form {
@@ -1194,7 +1218,13 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
+.inbox-row-unread {
+  border-color: var(--accent-border);
+  background: var(--glass-hover);
+}
+
 .inbox-row-icon {
+  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 10px;
@@ -1203,6 +1233,17 @@ textarea:focus-visible {
   background: var(--accent-soft);
   color: var(--accent);
   flex-shrink: 0;
+}
+
+.inbox-unread-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 .inbox-row-text {
@@ -1259,9 +1300,8 @@ textarea:focus-visible {
     gap: 5px;
     font-size: 0.82rem;
   }
-  .inbox-address-top {
-    flex-direction: column;
-    align-items: flex-start;
+  .inbox-address-code {
+    font-size: 0.92rem;
   }
 }
 

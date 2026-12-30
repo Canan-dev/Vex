@@ -12,6 +12,7 @@ export interface InboxMessage {
   armored: string; // Original VEX2:... payload (sender passcode layer preserved)
   source: InboxSource;
   label?: string; // Optional sender/note label, encrypted under vaultKey at rest
+  seen?: boolean; // Unread badge tracking (undefined/false = unread)
 }
 
 export interface SealedRecord {
@@ -103,6 +104,7 @@ export async function saveInboxMessage(
     armored: input.armored.trim(),
     source: input.source,
     label: input.label?.trim() || undefined,
+    seen: input.seen ?? false,
   };
 
   const sealed = await sealJson(vaultKey, msg);
@@ -144,6 +146,43 @@ export async function listInboxMessages(vaultKey: CryptoKey): Promise<InboxMessa
   }
 
   return messages.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function markInboxMessageSeen(
+  vaultKey: CryptoKey,
+  id: string
+): Promise<void> {
+  const db = await openDatabase();
+  let record: SealedRecord | undefined;
+  try {
+    const tx = db.transaction(MESSAGES_STORE, 'readonly');
+    record = await idbRequest(tx.objectStore(MESSAGES_STORE).get(id));
+  } finally {
+    db.close();
+  }
+  if (!record) return;
+
+  try {
+    const msg = await openJson<InboxMessage>(vaultKey, record.iv, record.ciphertext);
+    if (msg.seen) return;
+    const updated: InboxMessage = { ...msg, seen: true };
+    const sealed = await sealJson(vaultKey, updated);
+    const nextRecord: SealedRecord = {
+      id: updated.id,
+      createdAt: updated.createdAt,
+      iv: sealed.iv,
+      ciphertext: sealed.ciphertext,
+    };
+    const dbWrite = await openDatabase();
+    try {
+      const tx = dbWrite.transaction(MESSAGES_STORE, 'readwrite');
+      await idbRequest(tx.objectStore(MESSAGES_STORE).put(nextRecord));
+    } finally {
+      dbWrite.close();
+    }
+  } catch {
+    // Ignore corrupted records
+  }
 }
 
 export async function deleteInboxMessage(id: string): Promise<void> {
