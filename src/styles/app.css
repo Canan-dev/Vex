@@ -3,8 +3,8 @@
   --bg: #070709;
   --bg-ambient-1: rgba(255, 36, 83, 0.11);
   --bg-ambient-2: rgba(255, 255, 255, 0.055);
-  --glass: rgba(24, 24, 30, 0.84);
-  --glass-strong: rgba(30, 30, 38, 0.94);
+  --glass: rgba(14, 14, 20, 0.56);
+  --glass-strong: rgba(18, 18, 26, 0.68);
   --glass-inset: rgba(255, 255, 255, 0.075);
   --glass-hover: rgba(255, 255, 255, 0.12);
   --glass-active: rgba(255, 255, 255, 0.18);
@@ -44,8 +44,8 @@
   --bg: #f2f2f5;
   --bg-ambient-1: rgba(240, 29, 72, 0.055);
   --bg-ambient-2: rgba(0, 0, 0, 0.03);
-  --glass: rgba(255, 255, 255, 0.72);
-  --glass-strong: rgba(255, 255, 255, 0.88);
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.74);
   --glass-inset: rgba(0, 0, 0, 0.035);
   --glass-hover: rgba(0, 0, 0, 0.055);
   --glass-active: rgba(0, 0, 0, 0.085);
@@ -118,6 +118,8 @@ textarea:focus-visible {
 }
 
 .app-shell {
+  position: relative;
+  z-index: 1;
   min-height: 100dvh;
   max-width: 680px;
   margin: 0 auto;
@@ -879,6 +881,7 @@ textarea:focus-visible {
 /* Full-screen App Passcode Gate */
 .gate-backdrop {
   position: relative;
+  z-index: 1;
   min-height: 100dvh;
   width: 100%;
   display: grid;
@@ -889,7 +892,7 @@ textarea:focus-visible {
     max(16px, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
-  background: #000000;
+  background: transparent;
 }
 
 .gate-video-bg {
@@ -919,6 +922,19 @@ textarea:focus-visible {
   background:
     radial-gradient(ellipse at center, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.62) 100%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.12) 45%, rgba(0, 0, 0, 0.5) 100%);
+  transition: background 0.35s ease;
+}
+
+.app-video-scrim {
+  background:
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.56) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.3) 0%, rgba(0, 0, 0, 0.14) 45%, rgba(0, 0, 0, 0.44) 100%);
+}
+
+[data-theme='light'] .app-video-scrim {
+  background:
+    radial-gradient(ellipse at center, rgba(242, 242, 245, 0.38) 0%, rgba(242, 242, 245, 0.68) 100%),
+    linear-gradient(180deg, rgba(242, 242, 245, 0.48) 0%, rgba(242, 242, 245, 0.32) 50%, rgba(242, 242, 245, 0.58) 100%);
 }
 
 .gate-card {

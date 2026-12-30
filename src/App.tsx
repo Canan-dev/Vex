@@ -7,6 +7,7 @@ import { InboxPanel } from './components/InboxPanel';
 import { SecurityModal } from './components/SecurityModal';
 import { TextPanel } from './components/TextPanel';
 import { UnlockScreen, type IncomingItem } from './components/UnlockScreen';
+import { VideoBackground } from './components/VideoBackground';
 import { getActiveVaultKey, hasAppPasscode, lockVaultSession } from './crypto/appLock';
 import { parseInboxSendHash, parseShareHash } from './crypto/format';
 import { listInboxMessages, loadRelayIdentity } from './crypto/inbox';
@@ -197,22 +198,23 @@ export function App() {
     }
   };
 
-  if (gateMode === 'setup' || gateMode === 'unlock') {
-    return (
-      <AppLockGate
-        mode={gateMode}
-        lockReason={lockReason}
-        onAuthenticated={() => {
-          setLockConfigured(true);
-          setLockReason(null);
-          setGateMode('none');
-        }}
-      />
-    );
-  }
+  const isLocked = gateMode === 'setup' || gateMode === 'unlock';
 
   return (
-    <div className="app-shell">
+    <>
+      <VideoBackground variant={isLocked ? 'gate' : 'app'} />
+      {isLocked ? (
+        <AppLockGate
+          mode={gateMode}
+          lockReason={lockReason}
+          onAuthenticated={() => {
+            setLockConfigured(true);
+            setLockReason(null);
+            setGateMode('none');
+          }}
+        />
+      ) : (
+        <div className="app-shell">
       <Header
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -312,7 +314,9 @@ export function App() {
           {toast}
         </div>
       )}
-    </div>
+        </div>
+      )}
+    </>
   );
 }
 
