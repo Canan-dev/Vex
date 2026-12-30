@@ -1,7 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowLeft, Copy, Download, Eye, EyeOff, Lock, Unlock } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Inbox,
+  Lock,
+  Unlock,
+} from 'lucide-react';
+import { getActiveVaultKey } from '../crypto/appLock';
 import { unpackZip, type ArchiveEntry } from '../crypto/archive';
 import { decryptBytes, decryptText } from '../crypto/cipher';
+import { saveInboxMessage } from '../crypto/inbox';
 import { downloadBytes, formatBytes } from '../utils/files';
 import { MediaPreview } from './MediaPreview';
 
@@ -13,12 +25,14 @@ interface UnlockScreenProps {
   item: IncomingItem;
   onDismiss: () => void;
   onNotify: (msg: string) => void;
+  onSavedToInbox?: () => void;
 }
 
-export function UnlockScreen({ item, onDismiss, onNotify }: UnlockScreenProps) {
+export function UnlockScreen({ item, onDismiss, onNotify, onSavedToInbox }: UnlockScreenProps) {
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [savingInbox, setSavingInbox] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [unlockedText, setUnlockedText] = useState<string | null>(null);
@@ -73,6 +87,29 @@ export function UnlockScreen({ item, onDismiss, onNotify }: UnlockScreenProps) {
       onNotify('Copied message');
     } catch {
       onNotify('Select text and copy manually');
+    }
+  };
+
+  const handleSaveSealedToInbox = async () => {
+    if (item.kind !== 'text' || savingInbox) return;
+    const vaultKey = getActiveVaultKey();
+    if (!vaultKey) {
+      setError('Unlock Vex first to save messages to your Inbox.');
+      return;
+    }
+    setSavingInbox(true);
+    setError(null);
+    try {
+      await saveInboxMessage(vaultKey, {
+        armored: item.armored,
+        source: 'link',
+      });
+      onNotify('Saved sealed to Inbox');
+      onSavedToInbox?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save to Inbox.');
+    } finally {
+      setSavingInbox(false);
     }
   };
 
@@ -148,11 +185,24 @@ export function UnlockScreen({ item, onDismiss, onNotify }: UnlockScreenProps) {
               )}
             </button>
 
+            {item.kind === 'text' && (
+              <button
+                type="button"
+                className="btn"
+                onClick={handleSaveSealedToInbox}
+                disabled={savingInbox}
+                style={{ width: '100%', marginTop: 10 }}
+              >
+                <Inbox size={16} />
+                {savingInbox ? 'Saving...' : 'Save Sealed to Inbox'}
+              </button>
+            )}
+
             <button
               type="button"
               className="btn btn-ghost"
               onClick={onDismiss}
-              style={{ width: '100%', marginTop: 10 }}
+              style={{ width: '100%', marginTop: 8 }}
             >
               <ArrowLeft size={15} />
               Back to Vex

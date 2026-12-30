@@ -1,29 +1,44 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardPaste,
   Copy,
   Download,
+  Inbox,
   Lock,
   Send,
   Trash2,
   Unlock,
 } from 'lucide-react';
+import { getActiveVaultKey } from '../crypto/appLock';
 import { decryptText, encryptText } from '../crypto/cipher';
-import { buildShareLink, isArmoredText, parseShareHash } from '../crypto/format';
+import {
+  buildShareLink,
+  isArmoredText,
+  parseInboxSendHash,
+  parseShareHash,
+} from '../crypto/format';
+import { loadRelayIdentity } from '../crypto/inbox';
+import { DEFAULT_RELAY_URL, sendToInbox } from '../relay/client';
 import { downloadBytes } from '../utils/files';
 import { PasswordField } from './PasswordField';
 
 interface TextPanelProps {
   onNotify: (msg: string) => void;
+  initialRecipientId?: string | null;
+  onClearRecipient?: () => void;
 }
 
 const IS_LOCALHOST =
   typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-export function TextPanel({ onNotify }: TextPanelProps) {
+export function TextPanel({
+  onNotify,
+  initialRecipientId = null,
+  onClearRecipient,
+}: TextPanelProps) {
   const [mode, setMode] = useState<'encrypt' | 'decrypt'>('encrypt');
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
@@ -31,6 +46,31 @@ export function TextPanel({ onNotify }: TextPanelProps) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Relay send-to-inbox state
+  const [recipientInput, setRecipientInput] = useState(initialRecipientId || '');
+  const [relayUrl, setRelayUrl] = useState(DEFAULT_RELAY_URL);
+  const [sendingRelay, setSendingRelay] = useState(false);
+  const [relaySent, setRelaySent] = useState(false);
+
+  useEffect(() => {
+    if (initialRecipientId) {
+      setRecipientInput(initialRecipientId);
+      setMode('encrypt');
+    }
+  }, [initialRecipientId]);
+
+  useEffect(() => {
+    const vaultKey = getActiveVaultKey();
+    if (!vaultKey) return;
+    loadRelayIdentity(vaultKey)
+      .then((id) => {
+        if (id?.relayUrl) setRelayUrl(id.relayUrl);
+      })
+      .catch(() => {
+        // Ignore if local identity is not configured
+      });
+  }, []);
 
   const handleInputChange = (value: string) => {
     if (value.includes('#open=')) {
@@ -49,6 +89,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
     setInput(value);
     setError(null);
     setOutput('');
+    setRelaySent(false);
     if (mode === 'encrypt' && isArmoredText(value)) {
       setMode('decrypt');
       onNotify('Sealed message detected');
@@ -86,7 +127,6 @@ export function TextPanel({ onNotify }: TextPanelProps) {
         });
         return;
       } catch {
-        // User canceled share sheet
         return;
       }
     }
@@ -95,6 +135,32 @@ export function TextPanel({ onNotify }: TextPanelProps) {
       onNotify('Ready to send (link copied)');
     } catch {
       onNotify('Could not copy link');
+    }
+  };
+
+  const handleSendToInbox = async () => {
+    if (!output || mode !== 'encrypt' || sendingRelay) return;
+    const parsedId = parseInboxSendHash(recipientInput);
+    if (!parsedId) {
+      setError('Enter a valid friend Vex address like vex-9k2m-4x7p or #send= link.');
+      return;
+    }
+    if (!relayUrl) {
+      setError('Connect a relay server in the Inbox tab first (or set VITE_RELAY_URL).');
+      return;
+    }
+
+    setSendingRelay(true);
+    setError(null);
+    try {
+      await sendToInbox(relayUrl, parsedId, output);
+      setRelaySent(true);
+      onNotify(`Delivered sealed to ${parsedId}`);
+      onClearRecipient?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send to inbox.');
+    } finally {
+      setSendingRelay(false);
     }
   };
 
@@ -116,6 +182,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
     setBusy(true);
     setError(null);
     setOutput('');
+    setRelaySent(false);
 
     try {
       if (mode === 'encrypt') {
@@ -147,6 +214,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
               setMode('encrypt');
               setError(null);
               setOutput('');
+              setRelaySent(false);
             }}
           >
             <Lock size={14} />
@@ -161,6 +229,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
               setMode('decrypt');
               setError(null);
               setOutput('');
+              setRelaySent(false);
             }}
           >
             <Unlock size={14} />
@@ -169,9 +238,35 @@ export function TextPanel({ onNotify }: TextPanelProps) {
         </div>
 
         <span className="mode-hint">
-          {mode === 'encrypt' ? 'Send sealed message' : 'Paste VEX2 text or link'}
+          {mode === 'encrypt'
+            ? recipientInput
+              ? `To ${parseInboxSendHash(recipientInput) || recipientInput}`
+              : 'Send sealed message'
+            : 'Paste VEX2 text or link'}
         </span>
       </div>
+
+      {mode === 'encrypt' && (
+        <div className="field-group">
+          <label htmlFor="recipient-inbox" className="field-label">
+            Friend&apos;s Vex Address <span className="field-hint">(optional, for Inbox push)</span>
+          </label>
+          <input
+            id="recipient-inbox"
+            type="text"
+            className="text-input text-input-plain"
+            value={recipientInput}
+            onChange={(e) => {
+              setRecipientInput(e.target.value);
+              setRelaySent(false);
+              setError(null);
+            }}
+            placeholder="vex-9k2m-4x7p or paste #send= link"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </div>
+      )}
 
       <div className="field-group">
         <div className="field-label-row">
@@ -191,6 +286,7 @@ export function TextPanel({ onNotify }: TextPanelProps) {
                   setInput('');
                   setOutput('');
                   setError(null);
+                  setRelaySent(false);
                 }}
                 aria-label="Clear message"
               >
@@ -256,13 +352,24 @@ export function TextPanel({ onNotify }: TextPanelProps) {
           <div className="result-top">
             <div className="result-title">
               <CheckCircle2 size={17} />
-              {mode === 'encrypt' ? 'Sealed & ready' : 'Revealed'}
+              {mode === 'encrypt' ? (relaySent ? 'Sent to Inbox' : 'Sealed & ready') : 'Revealed'}
             </div>
             <div className="toolbar-inline">
+              {mode === 'encrypt' && recipientInput.trim() && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary-inline"
+                  disabled={sendingRelay || relaySent}
+                  onClick={handleSendToInbox}
+                >
+                  <Inbox size={14} />
+                  {sendingRelay ? 'Sending...' : relaySent ? 'Delivered' : 'Send to Inbox'}
+                </button>
+              )}
               {mode === 'encrypt' && (
                 <button type="button" className="btn btn-sm" onClick={handleSend}>
                   <Send size={14} />
-                  Send
+                  Share Link
                 </button>
               )}
               <button type="button" className="btn btn-sm" onClick={handleCopyOutput}>
@@ -280,8 +387,8 @@ export function TextPanel({ onNotify }: TextPanelProps) {
             <div className="callout warning" style={{ marginBottom: 10 }}>
               <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
               <span>
-                You are running on localhost. Open Vex from your live Vercel link to send messages
-                that open on your friend&apos;s device.
+                You are running on localhost. Open Vex from your live link to send share links that
+                open on your friend&apos;s device.
               </span>
             </div>
           )}

@@ -1,27 +1,27 @@
-import { useEffect, useState } from 'react';
-import { FileLock2, MessageSquareLock } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { FileLock2, Inbox, MessageSquareLock } from 'lucide-react';
 import { AppLockGate } from './components/AppLockGate';
 import { FilesPanel } from './components/FilesPanel';
 import { Header } from './components/Header';
+import { InboxPanel } from './components/InboxPanel';
 import { SecurityModal } from './components/SecurityModal';
 import { TextPanel } from './components/TextPanel';
 import { UnlockScreen, type IncomingItem } from './components/UnlockScreen';
-import { hasAppPasscode } from './crypto/appLock';
-import { parseShareHash } from './crypto/format';
+import { getActiveVaultKey, hasAppPasscode, lockVaultSession } from './crypto/appLock';
+import { parseInboxSendHash, parseShareHash } from './crypto/format';
+import { listInboxMessages, loadRelayIdentity } from './crypto/inbox';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { subscribeToLaunchedFiles } from './utils/launchQueue';
 
 type Theme = 'dark' | 'light';
-type Tab = 'files' | 'text';
+type Tab = 'files' | 'text' | 'inbox';
 
 const THEME_KEY = 'vex-theme';
 
 function extractIncomingFromLocation(): string | null {
-  // 1. Check URL hash (#open=...)
   const fromHash = parseShareHash(window.location.hash);
   if (fromHash) return fromHash;
 
-  // 2. Check query params (?open=... or ?url=... from Android PWA share_target)
   const params = new URLSearchParams(window.location.search);
   for (const key of ['open', 'url', 'text']) {
     const val = params.get(key);
@@ -36,10 +36,28 @@ function extractIncomingFromLocation(): string | null {
   return null;
 }
 
+function extractSendRecipientFromLocation(): string | null {
+  return parseInboxSendHash(window.location.hash);
+}
+
+function extractInitialTab(): Tab {
+  if (extractSendRecipientFromLocation()) return 'text';
+  const params = new URLSearchParams(window.location.search);
+  const tabParam = params.get('tab');
+  if (tabParam === 'inbox' || tabParam === 'text' || tabParam === 'files') return tabParam;
+  return 'files';
+}
+
 export function App() {
-  const [tab, setTab] = useState<Tab>('files');
+  const [tab, setTab] = useState<Tab>(() => extractInitialTab());
   const [securityOpen, setSecurityOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [inboxCount, setInboxCount] = useState(0);
+  const [hasRelay, setHasRelay] = useState(false);
+  const [syncSignal, setSyncSignal] = useState(0);
+  const [recipientId, setRecipientId] = useState<string | null>(() =>
+    extractSendRecipientFromLocation()
+  );
 
   const [lockConfigured, setLockConfigured] = useState<boolean>(() => hasAppPasscode());
   const [gateMode, setGateMode] = useState<'none' | 'setup' | 'unlock'>(() =>
@@ -62,6 +80,12 @@ export function App() {
 
   const { canInstall, promptInstall } = usePwaInstall();
 
+  const lockNow = useCallback(() => {
+    lockVaultSession();
+    setSecurityOpen(false);
+    setGateMode(hasAppPasscode() ? 'unlock' : 'setup');
+  }, []);
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -75,15 +99,70 @@ export function App() {
     }
   }, [theme]);
 
+  // Immediate Auto-Lock whenever the user switches apps, minimizes, or hides the tab
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && hasAppPasscode()) {
+        lockNow();
+      }
+    };
+    const onPageHide = () => {
+      if (hasAppPasscode()) {
+        lockNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [lockNow]);
+
+  // Refresh Inbox badge + relay status right after unlocking with the app passcode
+  useEffect(() => {
+    if (gateMode !== 'none') return;
+    const vaultKey = getActiveVaultKey();
+    if (!vaultKey) return;
+    Promise.all([loadRelayIdentity(vaultKey), listInboxMessages(vaultKey)])
+      .then(([id, list]) => {
+        setHasRelay(Boolean(id));
+        setInboxCount(list.length);
+        if (id) setSyncSignal((s) => s + 1);
+      })
+      .catch(() => {
+        // Ignore storage read errors
+      });
+  }, [gateMode]);
+
   useEffect(() => {
     const onHashChange = () => {
       const armored = extractIncomingFromLocation();
       if (armored) {
         setIncoming({ kind: 'text', armored });
+        return;
+      }
+      const sendTo = extractSendRecipientFromLocation();
+      if (sendTo) {
+        setRecipientId(sendTo);
+        setTab('text');
       }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Listen for notification click messages from the Service Worker
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'vex:open-inbox') {
+        setTab('inbox');
+        setSyncSignal((s) => s + 1);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, []);
 
   // PWA File Handler: opening a .vex file launches directly into Vex
@@ -93,9 +172,9 @@ export function App() {
     });
   }, []);
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
-  };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -131,23 +210,32 @@ export function App() {
         canInstall={canInstall}
         onInstall={promptInstall}
         hasLock={lockConfigured}
-        onLockNow={() => setGateMode('unlock')}
+        onLockNow={lockNow}
       />
 
       <main>
         {incoming ? (
-          <UnlockScreen item={incoming} onDismiss={dismissIncoming} onNotify={notify} />
+          <UnlockScreen
+            item={incoming}
+            onDismiss={dismissIncoming}
+            onNotify={notify}
+            onSavedToInbox={() => {
+              dismissIncoming();
+              setTab('inbox');
+              setInboxCount((c) => c + 1);
+            }}
+          />
         ) : (
           <>
             <div className="tabs-wrap">
-              <nav className="tabs-bar" aria-label="Workspace">
+              <nav className="tabs-bar tabs-bar-3" aria-label="Workspace">
                 <button
                   type="button"
                   className={`tab-btn ${tab === 'files' ? 'active' : ''}`}
                   onClick={() => setTab('files')}
                 >
                   <FileLock2 size={17} />
-                  Files
+                  <span>Files</span>
                 </button>
                 <button
                   type="button"
@@ -155,7 +243,16 @@ export function App() {
                   onClick={() => setTab('text')}
                 >
                   <MessageSquareLock size={17} />
-                  Message
+                  <span>Message</span>
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn ${tab === 'inbox' ? 'active' : ''}`}
+                  onClick={() => setTab('inbox')}
+                >
+                  <Inbox size={17} />
+                  <span>Inbox</span>
+                  {inboxCount > 0 && <span className="tab-badge">{inboxCount}</span>}
                 </button>
               </nav>
             </div>
@@ -163,8 +260,23 @@ export function App() {
             <section className="vault-surface">
               {tab === 'files' ? (
                 <FilesPanel onNotify={notify} />
+              ) : tab === 'text' ? (
+                <TextPanel
+                  onNotify={notify}
+                  initialRecipientId={recipientId}
+                  onClearRecipient={() => {
+                    setRecipientId(null);
+                    if (window.location.hash.includes('send=')) {
+                      window.history.replaceState(null, '', window.location.pathname);
+                    }
+                  }}
+                />
               ) : (
-                <TextPanel onNotify={notify} />
+                <InboxPanel
+                  onNotify={notify}
+                  onCountChange={setInboxCount}
+                  syncSignal={syncSignal}
+                />
               )}
             </section>
           </>
@@ -174,6 +286,7 @@ export function App() {
       <SecurityModal
         open={securityOpen}
         hasLock={lockConfigured}
+        hasRelay={hasRelay}
         onClose={() => setSecurityOpen(false)}
         onSetupLock={() => setGateMode('setup')}
       />

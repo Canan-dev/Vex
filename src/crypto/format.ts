@@ -250,3 +250,32 @@ export function parseShareHash(hash: string): string | null {
     return null;
   }
 }
+
+const INBOX_ID_PATTERN = /^vex-[a-z0-9]{4}-[a-z0-9]{4}$/i;
+
+export function isValidInboxId(value: string): boolean {
+  return INBOX_ID_PATTERN.test(value.trim());
+}
+
+export function buildInboxAddressLink(inboxId: string, baseUrl?: string): string {
+  const origin =
+    baseUrl ??
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://vex.app/');
+  return `${origin}#send=${encodeURIComponent(inboxId.trim().toLowerCase())}`;
+}
+
+export function parseInboxSendHash(input: string): string | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  if (isValidInboxId(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  const hashIdx = trimmed.indexOf('#send=');
+  const clean = hashIdx >= 0 ? trimmed.slice(hashIdx + 1) : trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
+  const match = clean.match(/(?:^|&)send=([^&]+)/);
+  if (!match) return null;
+  const candidate = decodeURIComponent(match[1]).trim().toLowerCase();
+  return isValidInboxId(candidate) ? candidate : null;
+}
